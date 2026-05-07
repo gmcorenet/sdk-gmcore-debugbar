@@ -6,6 +6,7 @@ import (
 	"html"
 	"net/http"
 	"os"
+	"path/filepath"
 	"runtime"
 	"sort"
 	"strings"
@@ -396,11 +397,36 @@ func (db *DebugBar) renderPanelContent(p Panel, profile *Profile) string {
 	return sb.String()
 }
 
+const maxProfiles = 100
+
 func (db *DebugBar) saveProfile(profile *Profile) {
 	os.MkdirAll("var/profiler", 0755)
 	data, _ := json.MarshalIndent(profile, "", "  ")
 	name := fmt.Sprintf("var/profiler/%s.json", profile.Time.Format("20060102-150405"))
 	os.WriteFile(name, data, 0644)
+	db.enforceProfileLimit("var/profiler", maxProfiles)
+}
+
+func (db *DebugBar) enforceProfileLimit(dir string, limit int) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return
+	}
+	var profiles []os.DirEntry
+	for _, e := range entries {
+		if strings.HasSuffix(e.Name(), ".json") {
+			profiles = append(profiles, e)
+		}
+	}
+	if len(profiles) <= limit {
+		return
+	}
+	sort.Slice(profiles, func(i, j int) bool {
+		return profiles[i].Name() < profiles[j].Name()
+	})
+	for i := 0; i < len(profiles)-limit; i++ {
+		os.Remove(filepath.Join(dir, profiles[i].Name()))
+	}
 }
 
 func (db *DebugBar) ProfilerHandler() http.Handler {
